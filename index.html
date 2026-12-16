@@ -245,12 +245,7 @@
               ☁️ Enviar 1 Evento Exemplo p/ Banco
             </button>
             <button type="button" onclick="startNewEventEditor()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 hover:from-purple-500 hover:to-cyan-400 text-white text-xs sm:text-sm font-bold shadow-lg shadow-purple-600/25 transition-all active:scale-95">
-              + Adicionar Novo Evento
-            </button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           <div class="glass-panel rounded-2xl p-5 space-y-1">
             <span class="text-xs text-zinc-400 font-medium">Eventos Ativos</span>
             <p id="kpiEvents" class="font-display text-3xl font-extrabold text-white">0</p>
@@ -262,9 +257,14 @@
             <span id="kpiCapacity" class="text-[11px] text-zinc-400">de 0 disponíveis</span>
           </div>
           <div class="glass-panel rounded-2xl p-5 space-y-1">
-            <span class="text-xs text-zinc-400 font-medium">Receita Estimada</span>
-            <p id="kpiRevenue" class="font-display text-3xl font-extrabold text-emerald-400">R$ 0,00</p>
-            <span class="text-[11px] text-emerald-300/80">PIX 0% + Cartão InfinitePay</span>
+            <span class="text-xs text-zinc-400 font-medium">Total em Ingressos</span>
+            <p id="kpiTicketsRevenue" class="font-display text-2xl sm:text-3xl font-extrabold text-emerald-400">R$ 0,00</p>
+            <span id="kpiGrossTotalHint" class="text-[11px] text-emerald-300/80">Valor líquido (sem taxas)</span>
+          </div>
+          <div class="glass-panel rounded-2xl p-5 space-y-1 border-amber-500/20">
+            <span class="text-xs text-amber-300/90 font-medium">Taxas Arrecadadas</span>
+            <p id="kpiFeesRevenue" class="font-display text-2xl sm:text-3xl font-extrabold text-amber-400">R$ 0,00</p>
+            <span id="kpiFeesHint" class="text-[11px] text-zinc-400">Taxa de serviço separada</span>
           </div>
           <div class="glass-panel rounded-2xl p-5 space-y-1">
             <span class="text-xs text-zinc-400 font-medium">Equipe Portaria</span>
@@ -467,6 +467,25 @@
             <option value="refunded">Estornados / Cancelados</option>
             <option value="expired">Expirados</option>
           </select>
+        </div>
+
+        <!-- Resumo Financeiro Separado (Ingressos vs. Taxas de Serviço) -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="glass-panel rounded-2xl p-4 space-y-1">
+            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-bold">Total em Ingressos (Pagos)</span>
+            <p id="ordersSummaryTickets" class="font-display text-2xl font-extrabold text-emerald-400">R$ 0,00</p>
+            <span class="text-[11px] text-zinc-500">Valor puro dos ingressos vendidos</span>
+          </div>
+          <div class="glass-panel rounded-2xl p-4 space-y-1 border-amber-500/20">
+            <span class="text-[11px] uppercase tracking-wider text-amber-300 font-bold">Total em Taxas Arrecadadas</span>
+            <p id="ordersSummaryFees" class="font-display text-2xl font-extrabold text-amber-400">R$ 0,00</p>
+            <span class="text-[11px] text-zinc-500">Soma das taxas de serviço dos pedidos pagos</span>
+          </div>
+          <div class="glass-panel rounded-2xl p-4 space-y-1">
+            <span class="text-[11px] uppercase tracking-wider text-cyan-400 font-bold">Total Geral Recebido</span>
+            <p id="ordersSummaryTotal" class="font-display text-2xl font-extrabold text-white">R$ 0,00</p>
+            <span class="text-[11px] text-zinc-500">Ingressos + Taxas de serviço</span>
+          </div>
         </div>
 
         <div id="ordersListContainer" class="space-y-3"></div>
@@ -1236,29 +1255,60 @@
     }
 
     /* ==================== DASHBOARD ==================== */
+    function getOrderFinancialBreakdown(order) {
+      const totalCents = Number(order?.totalCents || 0);
+      const feeCents = Math.max(0, Number(order?.feeCents || 0));
+      const ticketsCents = order?.ticketsSubtotalCents != null
+        ? Math.max(0, Number(order.ticketsSubtotalCents))
+        : Math.max(0, totalCents - feeCents);
+      return { ticketsCents, feeCents, totalCents: ticketsCents + feeCents };
+    }
+
     function renderDashboard() {
       let totalSold = 0;
       let totalCap = 0;
-      let estimatedRevenue = 0;
+      let estimatedTicketsRevenue = 0;
+      let estimatedFeesRevenue = 0;
 
       adminState.events.forEach(ev => {
+        const feePct = Math.max(0, Number(ev.serviceFeePercent || 0));
+        const feeFixed = Math.max(0, Number(ev.serviceFeeFixed || 0));
         (ev.tiers || []).forEach(t => {
           const sold = Number(t.soldQty || 0);
           const cap = Number(t.totalQty || 0);
+          const price = Number(t.price || 0);
           totalSold += sold;
           totalCap += cap;
-          estimatedRevenue += sold * Number(t.price || 0);
+          const tierRevenue = sold * price;
+          estimatedTicketsRevenue += tierRevenue;
+          estimatedFeesRevenue += (tierRevenue * (feePct / 100)) + (sold * feeFixed);
         });
       });
 
-      const paidOrdersTotal = adminState.orders
-        .filter(o => o.status === "paid")
-        .reduce((sum, o) => sum + ((o.totalCents || 0) / 100), 0);
+      const paidOrders = adminState.orders.filter(o => o.status === "paid");
+      let paidTicketsCents = 0;
+      let paidFeesCents = 0;
+
+      paidOrders.forEach(o => {
+        const { ticketsCents, feeCents } = getOrderFinancialBreakdown(o);
+        paidTicketsCents += ticketsCents;
+        paidFeesCents += feeCents;
+      });
+
+      const hasPaidOrders = paidOrders.length > 0;
+      const ticketsRevenue = hasPaidOrders ? (paidTicketsCents / 100) : estimatedTicketsRevenue;
+      const feesRevenue = hasPaidOrders ? (paidFeesCents / 100) : estimatedFeesRevenue;
+      const grossTotal = ticketsRevenue + feesRevenue;
 
       document.getElementById("kpiEvents").textContent = adminState.events.length;
       document.getElementById("kpiSold").textContent = totalSold;
       document.getElementById("kpiCapacity").textContent = `de ${totalCap} ingressos cadastrados`;
-      document.getElementById("kpiRevenue").textContent = formatBRL(paidOrdersTotal > 0 ? paidOrdersTotal : estimatedRevenue);
+      document.getElementById("kpiTicketsRevenue").textContent = formatBRL(ticketsRevenue);
+      document.getElementById("kpiGrossTotalHint").textContent = `Total geral: ${formatBRL(grossTotal)}`;
+      document.getElementById("kpiFeesRevenue").textContent = formatBRL(feesRevenue);
+      document.getElementById("kpiFeesHint").textContent = hasPaidOrders
+        ? `Em ${paidOrders.length} pedido(s) pago(s)`
+        : "Taxa de serviço separada";
       document.getElementById("kpiStaff").textContent = adminState.staff.filter(s => s.active).length;
 
       const listEl = document.getElementById("dashboardOccupancyList");
@@ -1271,6 +1321,26 @@
         const cap = (ev.tiers || []).reduce((s, t) => s + Number(t.totalQty || 0), 0);
         const sold = (ev.tiers || []).reduce((s, t) => s + Number(t.soldQty || 0), 0);
         const pct = cap > 0 ? Math.min(100, Math.round((sold / cap) * 100)) : 0;
+
+        const evPaidOrders = paidOrders.filter(o => o.eventId === ev.id);
+        let evTicketsVal = 0;
+        let evFeesVal = 0;
+        if (evPaidOrders.length > 0) {
+          evPaidOrders.forEach(o => {
+            const b = getOrderFinancialBreakdown(o);
+            evTicketsVal += b.ticketsCents / 100;
+            evFeesVal += b.feeCents / 100;
+          });
+        } else {
+          const feePct = Math.max(0, Number(ev.serviceFeePercent || 0));
+          const feeFixed = Math.max(0, Number(ev.serviceFeeFixed || 0));
+          (ev.tiers || []).forEach(t => {
+            const s = Number(t.soldQty || 0);
+            const rev = s * Number(t.price || 0);
+            evTicketsVal += rev;
+            evFeesVal += (rev * (feePct / 100)) + (s * feeFixed);
+          });
+        }
 
         return `
           <div class="p-4 rounded-2xl bg-zinc-950/80 border border-zinc-800 space-y-2.5">
@@ -1286,6 +1356,10 @@
             </div>
             <div class="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
               <div class="h-full rounded-full bg-gradient-to-r from-purple-500 to-cyan-400 transition-all duration-500" style="width: ${pct}%"></div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+              <span class="text-emerald-400 font-semibold">Ingressos: ${formatBRL(evTicketsVal)}</span>
+              <span class="text-amber-400 font-semibold">Taxas arrecadadas: ${formatBRL(evFeesVal)}</span>
             </div>
           </div>
         `;
@@ -1679,6 +1753,22 @@
       const container = document.getElementById("ordersListContainer");
       const statusFilter = document.getElementById("orderStatusFilter")?.value || "all";
 
+      // Atualiza o resumo financeiro com os pedidos pagos (Ingressos separados de Taxas)
+      const paidOrders = adminState.orders.filter(o => o.status === "paid");
+      let sumTicketsCents = 0;
+      let sumFeesCents = 0;
+      paidOrders.forEach(o => {
+        const b = getOrderFinancialBreakdown(o);
+        sumTicketsCents += b.ticketsCents;
+        sumFeesCents += b.feeCents;
+      });
+      const elSumTickets = document.getElementById("ordersSummaryTickets");
+      const elSumFees = document.getElementById("ordersSummaryFees");
+      const elSumTotal = document.getElementById("ordersSummaryTotal");
+      if (elSumTickets) elSumTickets.textContent = formatBRL(sumTicketsCents / 100);
+      if (elSumFees) elSumFees.textContent = formatBRL(sumFeesCents / 100);
+      if (elSumTotal) elSumTotal.textContent = formatBRL((sumTicketsCents + sumFeesCents) / 100);
+
       const list = adminState.orders.filter(o => statusFilter === "all" || o.status === statusFilter);
 
       if (list.length === 0) {
@@ -1712,6 +1802,7 @@
           ? `<span class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">⚡ PIX 0%</span>`
           : "";
         const netCents = Number(o.totalCents || 0);
+        const { ticketsCents, feeCents } = getOrderFinancialBreakdown(o);
         const paidCents = Number(o.paidAmountCents || netCents);
         const hasPassedFee = o.status === "paid" && paidCents > netCents;
         const phoneDigits = String(o.buyerPhone || "").replace(/\D/g, "");
@@ -1739,8 +1830,13 @@
             <div class="flex flex-col sm:items-end gap-2">
               <div class="text-left sm:text-right">
                 <span class="font-display font-extrabold text-lg text-white block">${formatBRL(netCents / 100)}</span>
+                ${feeCents > 0 ? `
+                  <span class="text-[11px] text-zinc-400 block">
+                    Ingressos: <strong class="text-emerald-400">${formatBRL(ticketsCents / 100)}</strong> • Taxa: <strong class="text-amber-400">${formatBRL(feeCents / 100)}</strong>
+                  </span>
+                ` : ""}
                 ${hasPassedFee ? `
-                  <span class="text-[11px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa repassada)</span>
+                  <span class="text-[11px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa cartão repassada)</span>
                 ` : ""}
               </div>
 
