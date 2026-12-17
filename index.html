@@ -9,6 +9,9 @@
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
+  <!-- QRCode.js para gerar e baixar o ingresso PNG oficial direto do Painel do Dono -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
   <!-- Google Fonts: Inter & Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2174,7 +2177,7 @@
               } else if (tStatus === "cancelled") {
                 statusPill = `<span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-500/30 text-red-300 text-[10px] font-bold">🚫 Revogado</span>`;
                 extraLine = t.cancelledReason === "refunded"
-                  ? "Cancelado automaticamente por estorno InfinitePay"
+                  ? "Cancelado por estorno"
                   : t.cancelledReason === "manual_owner"
                   ? "Revogado manualmente no Painel do Dono"
                   : "Ingresso bloqueado na portaria";
@@ -2184,6 +2187,12 @@
                   </button>
                 `;
               }
+
+              const downloadBtn = t.qrToken && tStatus !== "cancelled" ? `
+                <button type="button" onclick="downloadTicketPassAdmin('${escapeHtml(t.id)}', '${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold transition-colors shrink-0">
+                  ⬇ Baixar PNG
+                </button>
+              ` : "";
 
               return `
                 <div class="p-3 rounded-xl bg-zinc-950/90 border ${isMatchedTicket ? "border-cyan-400/60" : "border-zinc-800/80"} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -2198,7 +2207,8 @@
                     </p>
                     ${extraLine ? `<p class="text-[10px] text-zinc-500">${escapeHtml(extraLine)}</p>` : ""}
                   </div>
-                  <div class="flex items-center justify-end">
+                  <div class="flex flex-wrap items-center justify-end gap-2">
+                    ${downloadBtn}
                     ${actionBtn}
                   </div>
                 </div>
@@ -2250,6 +2260,11 @@
                     <a href="https://wa.me/55${encodeURIComponent(phoneDigits)}?text=${whatsMsg}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors">
                       📲 Avisar no WhatsApp ↗
                     </a>
+                  ` : ""}
+                  ${o.status === "paid" ? `
+                    <button type="button" onclick="markOrderRefunded('${escapeHtml(o.id)}')" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition-colors">
+                      ↩️ Marcar Estornado
+                    </button>
                   ` : ""}
                   ${o.status === "pending" ? `
                     <button type="button" onclick="approvePendingOrder('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
@@ -2323,6 +2338,220 @@
             }
           } catch (err) {
             showToast(`Erro ao reativar ingresso: ${err.code || err.message}`, "error");
+          }
+        }
+      );
+    }
+
+    /**
+     * Gera e baixa o ingresso digital oficial em PNG (720x1040) com QR Code anti-fraude
+     * direto pelo Painel do Dono para envio rápido ao cliente via WhatsApp.
+     */
+    function downloadTicketPassAdmin(ticketId, orderId) {
+      try {
+        const order = adminState.orders.find(o => o.id === orderId || o.orderNsu === orderId);
+        let ticket = adminState.tickets.find(t => t.id === ticketId);
+        if (!ticket && order && Array.isArray(order.issuedTickets)) {
+          ticket = order.issuedTickets.find(t => t.id === ticketId);
+        }
+
+        if (!ticket || !ticket.qrToken) {
+          showToast("Ingresso ou código QR não encontrado para download.", "error");
+          return;
+        }
+        if (typeof QRCode === "undefined") {
+          showToast("Biblioteca de QR Code ainda está carregando. Tente novamente em 2 segundos.", "warning");
+          return;
+        }
+
+        // Renderiza o QR Code em um elemento oculto temporário para desenhar no PNG final
+        const tempDiv = document.createElement("div");
+        tempDiv.style.position = "fixed";
+        tempDiv.style.left = "-9999px";
+        tempDiv.style.top = "-9999px";
+        document.body.appendChild(tempDiv);
+
+        new QRCode(tempDiv, {
+          text: ticket.qrToken,
+          width: 290,
+          height: 290,
+          colorDark: "#09090b",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const drawAndSave = () => {
+          try {
+            const qrCanvas = tempDiv.querySelector("canvas");
+            const qrImg = tempDiv.querySelector("img");
+
+            const canvas = document.createElement("canvas");
+            canvas.width = 720;
+            canvas.height = 1040;
+            const ctx = canvas.getContext("2d");
+
+            const grad = ctx.createLinearGradient(0, 0, 720, 1040);
+            grad.addColorStop(0, "#09090b");
+            grad.addColorStop(0.5, "#171126");
+            grad.addColorStop(1, "#09090b");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 720, 1040);
+
+            const topGrad = ctx.createLinearGradient(0, 0, 720, 0);
+            topGrad.addColorStop(0, "#9333ea");
+            topGrad.addColorStop(1, "#06b6d4");
+            ctx.fillStyle = topGrad;
+            ctx.fillRect(0, 0, 720, 16);
+
+            const eventTitle = ticket.eventTitle || order?.eventTitle || "Evento Oficial";
+            const eventDate = ticket.eventDate || order?.eventDate || "";
+            const eventVenue = ticket.eventVenue || order?.eventVenue || "";
+            const tierName = ticket.tierName || order?.tierName || "Ingresso";
+            const holderName = ticket.holderName || order?.buyerName || "";
+            const maskedCpf = ticket.maskedCpf || censorCPF(order?.buyerCpf);
+            const purchaseDateText = formatOrderDateTime(ticket.createdAt || order?.paidAt || order?.createdAt);
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.font = "bold 22px Inter, sans-serif";
+            ctx.fillText("PULSEVIBE • INGRESSO DIGITAL OFICIAL", 54, 82);
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "800 38px Inter, sans-serif";
+            ctx.fillText(String(eventTitle).slice(0, 32), 54, 145);
+
+            ctx.fillStyle = "#a1a1aa";
+            ctx.font = "500 22px Inter, sans-serif";
+            ctx.fillText(String(eventDate), 54, 190);
+            ctx.fillText(String(eventVenue).slice(0, 44), 54, 224);
+
+            ctx.fillStyle = "rgba(168, 85, 247, 0.25)";
+            ctx.fillRect(54, 255, 612, 58);
+            ctx.fillStyle = "#e9d5ff";
+            ctx.font = "bold 24px Inter, sans-serif";
+            ctx.fillText(`SETOR: ${String(tierName).toUpperCase()}`, 76, 293);
+
+            // Moldura branca + QR Code central
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(190, 345, 340, 340);
+            if (qrCanvas) {
+              ctx.drawImage(qrCanvas, 215, 370, 290, 290);
+            } else if (qrImg) {
+              ctx.drawImage(qrImg, 215, 370, 290, 290);
+            }
+
+            ctx.fillStyle = "#a1a1aa";
+            ctx.font = "bold 18px Inter, sans-serif";
+            ctx.fillText("TITULAR", 54, 752);
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 28px Inter, sans-serif";
+            ctx.fillText(String(holderName), 54, 792);
+
+            ctx.fillStyle = "#a1a1aa";
+            ctx.font = "500 22px monospace";
+            ctx.fillText(`CPF: ${maskedCpf}   •   ID: ${ticket.id}`, 54, 836);
+
+            if (purchaseDateText) {
+              ctx.fillStyle = "#d4d4d8";
+              ctx.font = "500 19px Inter, sans-serif";
+              ctx.fillText(`Comprado em: ${purchaseDateText}`, 54, 876);
+            }
+
+            ctx.fillStyle = "#38bdf8";
+            ctx.font = "bold 18px monospace";
+            ctx.fillText(String(ticket.qrToken || ""), 54, 926);
+
+            ctx.fillStyle = "#71717a";
+            ctx.font = "16px Inter, sans-serif";
+            ctx.fillText("Uso único • Protegido por assinatura criptográfica anti-fraude.", 54, 985);
+
+            const link = document.createElement("a");
+            link.download = `Ingresso-PulseVibe-${ticket.id}.png`;
+            link.href = canvas.toDataURL("image/png");
+            link.click();
+            showToast(`📥 Ingresso ${ticket.id} baixado! Pronto para enviar ao cliente.`, "success");
+          } catch (err) {
+            console.error("Erro montando PNG do ingresso:", err);
+            showToast("Não foi possível gerar o PNG deste ingresso.", "error");
+          } finally {
+            tempDiv.remove();
+          }
+        };
+
+        // Aguarda um frame caso o QRCode finalize o desenho em canvas/img
+        requestAnimationFrame(drawAndSave);
+      } catch (err) {
+        console.error("downloadTicketPassAdmin error:", err);
+        showToast("Erro ao preparar download do ingresso.", "error");
+      }
+    }
+
+    /**
+     * Marca manualmente um pedido pago como estornado (ideal quando o estorno foi feito
+     * via devolução PIX no extrato da conta), revogando os ingressos e devolvendo a vaga ao lote.
+     */
+    function markOrderRefunded(orderId) {
+      const order = adminState.orders.find(o => o.id === orderId);
+      if (!order) return;
+
+      const orderTickets = getOrderTickets(order);
+      openConfirmModal(
+        "Marcar Pedido como Estornado?",
+        `Confirma que você devolveu o pagamento do pedido #${order.orderNsu || order.id} (${order.buyerName})? O pedido irá para "Estornados / Cancelados", o valor sairá do total arrecadado, a vaga voltará ao lote e ${orderTickets.length} ingresso(s) serão bloqueados na portaria.`,
+        async () => {
+          closeConfirmModal();
+          try {
+            if (!adminState.firestoreOnline || adminState.isPreviewMode) {
+              order.status = "refunded";
+              orderTickets.forEach(t => {
+                t.status = "cancelled";
+                t.cancelledReason = "refunded";
+              });
+              renderOrdersView();
+              renderDashboard();
+              showToast("Pedido marcado como estornado (Preview).", "warning");
+              return;
+            }
+
+            // 1. Devolve a quantidade vendida ao lote do evento
+            const qty = Math.max(1, Number(order.quantity || 1));
+            if (order.eventId && order.tierId) {
+              const evRef = doc(db, "events", order.eventId);
+              const evSnap = await getDoc(evRef);
+              if (evSnap.exists()) {
+                const tiers = [...(evSnap.data().tiers || [])];
+                const idx = tiers.findIndex(t => t.id === order.tierId);
+                if (idx !== -1) {
+                  tiers[idx] = {
+                    ...tiers[idx],
+                    soldQty: Math.max(0, Number(tiers[idx].soldQty || 0) - qty)
+                  };
+                  await updateDoc(evRef, { tiers });
+                }
+              }
+            }
+
+            // 2. Cancela todos os ingressos vinculados ao pedido
+            for (const t of orderTickets) {
+              if (!t.id) continue;
+              await updateDoc(doc(db, "tickets", t.id), {
+                status: "cancelled",
+                cancelledReason: "refunded",
+                cancelledBy: adminState.currentUser?.email || "owner",
+                cancelledAt: serverTimestamp()
+              });
+            }
+
+            // 3. Atualiza o pedido para refunded
+            await updateDoc(doc(db, "orders", orderId), {
+              status: "refunded",
+              refundedBy: adminState.currentUser?.email || "owner",
+              refundedAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+
+            showToast("↩️ Pedido marcado como estornado e ingressos revogados!", "warning");
+          } catch (err) {
+            showToast(`Erro ao marcar estorno: ${err.code || err.message}`, "error");
           }
         }
       );
@@ -2833,6 +3062,8 @@
     window.cancelPendingOrder = cancelPendingOrder;
     window.revokeTicketById = revokeTicketById;
     window.reactivateTicketById = reactivateTicketById;
+    window.downloadTicketPassAdmin = downloadTicketPassAdmin;
+    window.markOrderRefunded = markOrderRefunded;
     window.clearOrderSearch = clearOrderSearch;
     window.toggleGlobalCouponsEnabled = toggleGlobalCouponsEnabled;
     window.toggleCouponActive = toggleCouponActive;
