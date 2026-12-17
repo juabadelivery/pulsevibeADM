@@ -48,7 +48,13 @@
 
     /* Proteções de layout caso o Tailwind demore a aplicar na rede */
     .hidden {
-      display: none !important;
+      display: none;
+    }
+
+    @media (min-width: 1024px) {
+      aside.lg\:flex {
+        display: flex !important;
+      }
     }
 
     .grid {
