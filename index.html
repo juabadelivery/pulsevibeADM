@@ -533,7 +533,7 @@
       <section id="view-orders" class="admin-view hidden space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Financeiro</span>
+            <span class="text-xs font-bold uppercase tracking-widest text-emerald-400">Financeiro & Suporte</span>
             <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white mt-0.5">Vendas & Pedidos InfinitePay</h2>
           </div>
           <select id="orderStatusFilter" class="px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-200 focus:border-emerald-400 focus:outline-none">
@@ -543,6 +543,29 @@
             <option value="refunded">Estornados / Cancelados</option>
             <option value="expired">Expirados</option>
           </select>
+        </div>
+
+        <!-- Barra de Busca Precisa (ID do Pedido, ID do Ingresso, Nome, E-mail ou CPF) -->
+        <div class="glass-panel rounded-2xl p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div class="relative flex-1">
+            <input
+              id="orderSearchInput"
+              type="text"
+              placeholder="Buscar por ID do pedido (#PV...), ID do ingresso, nome, e-mail ou CPF..."
+              class="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-cyan-400 focus:outline-none text-xs sm:text-sm text-white placeholder-zinc-500"
+            />
+          </div>
+          <div class="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+            <span id="ordersSearchCounter" class="text-[11px] text-zinc-400 font-medium"></span>
+            <button
+              id="clearOrderSearchBtn"
+              type="button"
+              onclick="clearOrderSearch()"
+              class="hidden px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold transition-colors"
+            >
+              Limpar busca
+            </button>
+          </div>
         </div>
 
         <!-- Resumo Financeiro Separado (Ingressos vs. Taxas de Serviço) -->
@@ -868,6 +891,7 @@
       activeView: "dashboard",
       events: [],
       orders: [],
+      tickets: [],
       staff: [],
       infinitePayConfig: {
         handle: "",
@@ -1249,6 +1273,18 @@
             (err) => console.warn("Orders listener:", err.code)
           );
           adminState.unsubscribers.push(unsubOrders);
+
+          const unsubTickets = onSnapshot(
+            collection(db, "tickets"),
+            (snap) => {
+              const list = [];
+              snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+              adminState.tickets = list;
+              renderOrdersView();
+            },
+            (err) => console.warn("Tickets listener:", err.code)
+          );
+          adminState.unsubscribers.push(unsubTickets);
 
           const unsubStaff = onSnapshot(
             collection(db, "staff_users"),
@@ -1825,9 +1861,56 @@
     }
 
     /* ==================== ORDERS & STAFF ==================== */
+    function formatTicketCheckinTime(rawVal) {
+      if (!rawVal) return "";
+      try {
+        let d = null;
+        if (typeof rawVal.toDate === "function") {
+          d = rawVal.toDate();
+        } else if (typeof rawVal === "object" && rawVal.seconds) {
+          d = new Date(rawVal.seconds * 1000);
+        } else {
+          d = new Date(rawVal);
+        }
+        if (!d || isNaN(d.getTime())) return "";
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mo = String(d.getMonth() + 1).padStart(2, "0");
+        return `${hh}:${mm} (${dd}/${mo})`;
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function clearOrderSearch() {
+      const input = document.getElementById("orderSearchInput");
+      if (input) input.value = "";
+      renderOrdersView();
+    }
+
+    function getOrderTickets(order) {
+      const orderKey = String(order.orderNsu || order.id || "").trim();
+      const fromCollection = adminState.tickets.filter(
+        t => String(t.orderNsu || "").trim() === orderKey
+      );
+      if (fromCollection.length > 0) return fromCollection;
+      if (Array.isArray(order.issuedTickets) && order.issuedTickets.length > 0) {
+        return order.issuedTickets;
+      }
+      return [];
+    }
+
     function renderOrdersView() {
       const container = document.getElementById("ordersListContainer");
       const statusFilter = document.getElementById("orderStatusFilter")?.value || "all";
+      const rawSearch = (document.getElementById("orderSearchInput")?.value || "").trim();
+      const queryLower = rawSearch.toLowerCase().replace(/^#/, "");
+      const queryDigits = rawSearch.replace(/\D/g, "");
+
+      const clearBtn = document.getElementById("clearOrderSearchBtn");
+      const counterEl = document.getElementById("ordersSearchCounter");
+      if (clearBtn) clearBtn.classList.toggle("hidden", !rawSearch);
 
       // Atualiza o resumo financeiro com os pedidos pagos (Ingressos separados de Taxas)
       const paidOrders = adminState.orders.filter(o => o.status === "paid");
@@ -1845,15 +1928,57 @@
       if (elSumFees) elSumFees.textContent = formatBRL(sumFeesCents / 100);
       if (elSumTotal) elSumTotal.textContent = formatBRL((sumTicketsCents + sumFeesCents) / 100);
 
-      const list = adminState.orders.filter(o => statusFilter === "all" || o.status === statusFilter);
+      const list = adminState.orders.filter(o => {
+        const matchesStatus =
+          statusFilter === "all" ||
+          (statusFilter === "refunded"
+            ? ["refunded", "canceled", "payment_failed"].includes(o.status)
+            : o.status === statusFilter);
+        if (!matchesStatus) return false;
+
+        if (!queryLower) return true;
+
+        const orderIdStr = String(o.orderNsu || o.id || "").toLowerCase();
+        const buyerName = String(o.buyerName || "").toLowerCase();
+        const buyerEmail = String(o.buyerEmail || "").toLowerCase();
+        const buyerCpfDigits = String(o.buyerCpf || "").replace(/\D/g, "");
+        const eventTitle = String(o.eventTitle || "").toLowerCase();
+        const orderTickets = getOrderTickets(o);
+
+        const matchesOrderFields =
+          orderIdStr.includes(queryLower) ||
+          buyerName.includes(queryLower) ||
+          buyerEmail.includes(queryLower) ||
+          eventTitle.includes(queryLower) ||
+          (queryDigits.length >= 3 && buyerCpfDigits.includes(queryDigits));
+
+        const matchesTicketFields = orderTickets.some(t =>
+          String(t.id || "").toLowerCase().includes(queryLower) ||
+          String(t.shortCode || "").toLowerCase().includes(queryLower) ||
+          String(t.qrToken || "").toLowerCase().includes(queryLower) ||
+          String(t.holderName || "").toLowerCase().includes(queryLower)
+        );
+
+        return matchesOrderFields || matchesTicketFields;
+      });
+
+      if (counterEl) {
+        counterEl.textContent = rawSearch
+          ? `${list.length} resultado(s) encontrado(s)`
+          : `${list.length} pedido(s)`;
+      }
 
       if (list.length === 0) {
         container.innerHTML = `
           <div class="glass-panel rounded-3xl p-10 text-center space-y-2">
-            <div class="text-3xl">💳</div>
-            <h4 class="font-display font-bold text-white text-base">Nenhum pedido encontrado</h4>
+            <div class="text-3xl">${rawSearch ? "🔍" : "💳"}</div>
+            <h4 class="font-display font-bold text-white text-base">
+              ${rawSearch ? "Nenhum pedido ou ingresso encontrado para essa busca" : "Nenhum pedido encontrado"}
+            </h4>
             <p class="text-xs text-zinc-400 max-w-md mx-auto">
-              Assim que seus clientes comprarem pela vitrine (<code class="text-cyan-400">index.html</code>) via InfinitePay, os pedidos pagos, pendentes ou estornados aparecerão aqui em tempo real.
+              ${rawSearch
+                ? "Verifique o ID do pedido (#PV...), ID do ingresso, CPF, nome ou e-mail digitado — ou troque o filtro de status acima para 'Todos os Status'."
+                : 'Assim que seus clientes comprarem pela vitrine (<code class="text-cyan-400">index.html</code>) via InfinitePay, os pedidos pagos, pendentes ou estornados aparecerão aqui em tempo real.'}
             </p>
           </div>
         `;
@@ -1882,58 +2007,192 @@
         const paidCents = Number(o.paidAmountCents || netCents);
         const hasPassedFee = o.status === "paid" && paidCents > netCents;
         const phoneDigits = String(o.buyerPhone || "").replace(/\D/g, "");
+        const orderTickets = getOrderTickets(o);
         const whatsMsg = encodeURIComponent(
-          `Olá ${o.buyerName || ""}! Seu pagamento do pedido #${o.orderNsu || o.id} (${o.quantity}x ${o.tierName} - ${o.eventTitle}) foi confirmado! Acesse "Meus Ingressos" no site com seu e-mail ${o.buyerEmail} para abrir seu QR Code oficial.`
+          `Olá ${o.buyerName || ""}! Seu pagamento do pedido #${o.orderNsu || o.id} (${o.quantity}x ${o.tierName} - ${o.eventTitle}) foi confirmado! Acesse "Meus Ingressos" no site com seu e-mail ${o.buyerEmail} e CPF para abrir seu QR Code oficial.`
         );
 
-        return `
-          <div class="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div class="space-y-1">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-mono text-xs text-cyan-400 font-bold">#${escapeHtml(o.orderNsu || o.id)}</span>
-                <span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badges[o.status] || badges.pending}">${escapeHtml(o.status)}</span>
-                ${methodBadge}
-              </div>
-              <h4 class="font-bold text-white text-sm">${escapeHtml(o.buyerName)} <span class="text-zinc-500 font-normal">(${escapeHtml(o.buyerEmail)})</span></h4>
-              <p class="text-xs text-zinc-400">${o.quantity}x ${escapeHtml(o.tierName)} — ${escapeHtml(o.eventTitle)}</p>
-              ${phoneDigits ? `<p class="text-[11px] text-zinc-500">WhatsApp: ${escapeHtml(o.buyerPhone)}</p>` : ""}
-              ${o.receiptUrl ? `
-                <a href="${escapeHtml(o.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-cyan-400 hover:text-cyan-300 underline pt-0.5">
-                  Ver comprovante InfinitePay ↗
-                </a>
-              ` : ""}
-            </div>
-            <div class="flex flex-col sm:items-end gap-2">
-              <div class="text-left sm:text-right">
-                <span class="font-display font-extrabold text-lg text-white block">${formatBRL(netCents / 100)}</span>
-                ${feeCents > 0 ? `
-                  <span class="text-[11px] text-zinc-400 block">
-                    Ingressos: <strong class="text-emerald-400">${formatBRL(ticketsCents / 100)}</strong> • Taxa: <strong class="text-amber-400">${formatBRL(feeCents / 100)}</strong>
-                  </span>
-                ` : ""}
-                ${hasPassedFee ? `
-                  <span class="text-[11px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa cartão repassada)</span>
-                ` : ""}
-              </div>
+        const ticketsSectionHtml = orderTickets.length > 0 ? `
+          <div class="pt-3 mt-3 border-t border-zinc-800/90 space-y-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-500 block">
+              Ingressos Emitidos (${orderTickets.length})
+            </span>
+            ${orderTickets.map(t => {
+              const tStatus = t.status || "valid";
+              const checkinTime = formatTicketCheckinTime(t.checkedInAt);
+              const isMatchedTicket = queryLower && (
+                String(t.id || "").toLowerCase().includes(queryLower) ||
+                String(t.shortCode || "").toLowerCase().includes(queryLower)
+              );
 
-              ${o.status === "pending" ? `
-                <div class="flex flex-wrap items-center gap-2">
-                  <button type="button" onclick="approvePendingOrder('${escapeHtml(o.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold transition-all">
-                    ✓ Confirmar Pagamento & Liberar QR
+              let statusPill = `<span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">● Válido</span>`;
+              let extraLine = "";
+              let actionBtn = `
+                <button type="button" onclick="revokeTicketById('${escapeHtml(t.id)}')" class="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-[11px] font-bold transition-colors shrink-0">
+                  🚫 Revogar Ingresso
+                </button>
+              `;
+
+              if (tStatus === "used") {
+                statusPill = `<span class="px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">✓ Já entrou${checkinTime ? ` às ${escapeHtml(checkinTime)}` : ""}</span>`;
+                extraLine = [t.checkedInGate ? `Portão: ${t.checkedInGate}` : "", t.checkedInBy ? `Operador: ${t.checkedInBy}` : ""]
+                  .filter(Boolean)
+                  .join(" • ");
+                actionBtn = `<span class="text-[11px] text-zinc-500 font-semibold shrink-0">Check-in concluído</span>`;
+              } else if (tStatus === "cancelled") {
+                statusPill = `<span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-500/30 text-red-300 text-[10px] font-bold">🚫 Revogado</span>`;
+                extraLine = t.cancelledReason === "refunded"
+                  ? "Cancelado automaticamente por estorno InfinitePay"
+                  : t.cancelledReason === "manual_owner"
+                  ? "Revogado manualmente no Painel do Dono"
+                  : "Ingresso bloqueado na portaria";
+                actionBtn = `
+                  <button type="button" onclick="reactivateTicketById('${escapeHtml(t.id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold transition-colors shrink-0">
+                    ↺ Reativar Ingresso
                   </button>
-                  <button type="button" onclick="cancelPendingOrder('${escapeHtml(o.id)}')" class="px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold transition-colors">
-                    Cancelar
-                  </button>
+                `;
+              }
+
+              return `
+                <div class="p-3 rounded-xl bg-zinc-950/90 border ${isMatchedTicket ? "border-cyan-400/60" : "border-zinc-800/80"} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div class="space-y-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="font-mono text-xs text-white font-bold">ID: ${escapeHtml(t.id)}</span>
+                      ${t.shortCode ? `<span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-800 text-cyan-300 font-bold">${escapeHtml(t.shortCode)}</span>` : ""}
+                      ${statusPill}
+                    </div>
+                    <p class="text-[11px] text-zinc-400 truncate">
+                      ${escapeHtml(t.holderName || o.buyerName)} • ${escapeHtml(t.tierName || o.tierName)}
+                    </p>
+                    ${extraLine ? `<p class="text-[10px] text-zinc-500">${escapeHtml(extraLine)}</p>` : ""}
+                  </div>
+                  <div class="flex items-center justify-end">
+                    ${actionBtn}
+                  </div>
                 </div>
-              ` : o.status === "paid" && phoneDigits ? `
-                <a href="https://wa.me/55${phoneDigits}?text=${whatsMsg}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors">
-                  📲 Avisar no WhatsApp ↗
-                </a>
-              ` : ""}
+              `;
+            }).join("")}
+          </div>
+        ` : "";
+
+        return `
+          <div class="glass-panel rounded-2xl p-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-mono text-xs text-cyan-400 font-bold">#${escapeHtml(o.orderNsu || o.id)}</span>
+                  <span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badges[o.status] || badges.pending}">${escapeHtml(o.status)}</span>
+                  ${methodBadge}
+                </div>
+                <h4 class="font-bold text-white text-sm">${escapeHtml(o.buyerName)} <span class="text-zinc-500 font-normal">(${escapeHtml(o.buyerEmail)})</span></h4>
+                <p class="text-xs text-zinc-400">${o.quantity}x ${escapeHtml(o.tierName)} — ${escapeHtml(o.eventTitle)}</p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500">
+                  ${o.buyerCpf ? `<span>CPF: <span class="font-mono text-zinc-400">${escapeHtml(censorCPF(o.buyerCpf))}</span></span>` : ""}
+                  ${phoneDigits ? `<span>WhatsApp: ${escapeHtml(o.buyerPhone)}</span>` : ""}
+                </div>
+                ${o.receiptUrl ? `
+                  <a href="${escapeHtml(o.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-cyan-400 hover:text-cyan-300 underline pt-0.5">
+                    Ver comprovante InfinitePay ↗
+                  </a>
+                ` : ""}
+              </div>
+              <div class="flex flex-col sm:items-end gap-2">
+                <div class="text-left sm:text-right">
+                  <span class="font-display font-extrabold text-lg text-white block">${formatBRL(netCents / 100)}</span>
+                  ${feeCents > 0 ? `
+                    <span class="text-[11px] text-zinc-400 block">
+                      Ingressos: <strong class="text-emerald-400">${formatBRL(ticketsCents / 100)}</strong> • Taxa: <strong class="text-amber-400">${formatBRL(feeCents / 100)}</strong>
+                    </span>
+                  ` : ""}
+                  ${hasPassedFee ? `
+                    <span class="text-[11px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa cartão repassada)</span>
+                  ` : ""}
+                </div>
+
+                ${o.status === "pending" ? `
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="approvePendingOrder('${escapeHtml(o.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold transition-all">
+                      ✓ Confirmar Pagamento & Liberar QR
+                    </button>
+                    <button type="button" onclick="cancelPendingOrder('${escapeHtml(o.id)}')" class="px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold transition-colors">
+                      Cancelar
+                    </button>
+                  </div>
+                ` : o.status === "paid" && phoneDigits ? `
+                  <a href="https://wa.me/55${phoneDigits}?text=${whatsMsg}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors">
+                    📲 Avisar no WhatsApp ↗
+                  </a>
+                ` : ""}
+              </div>
             </div>
+            ${ticketsSectionHtml}
           </div>
         `;
       }).join("");
+    }
+
+    function revokeTicketById(ticketId) {
+      const target = adminState.tickets.find(t => t.id === ticketId);
+      const holder = target?.holderName || "este titular";
+
+      openConfirmModal(
+        "Revogar Ingresso na Portaria?",
+        `Tem certeza que deseja revogar o ingresso ID ${ticketId} (${holder})? O status mudará imediatamente para "cancelled" e o App Android bloqueará a entrada na portaria.`,
+        async () => {
+          closeConfirmModal();
+          try {
+            if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+              await updateDoc(doc(db, "tickets", ticketId), {
+                status: "cancelled",
+                cancelledReason: "manual_owner",
+                cancelledBy: adminState.currentUser?.email || "owner",
+                cancelledAt: serverTimestamp()
+              });
+              showToast(`🚫 Ingresso ${ticketId} revogado com sucesso!`, "warning");
+            } else if (target) {
+              target.status = "cancelled";
+              target.cancelledReason = "manual_owner";
+              renderOrdersView();
+              showToast(`Ingresso ${ticketId} revogado (Preview).`, "warning");
+            }
+          } catch (err) {
+            console.error("Revoke ticket error:", err);
+            showToast(`Erro ao revogar ingresso: ${err.code || err.message}`, "error");
+          }
+        }
+      );
+    }
+
+    function reactivateTicketById(ticketId) {
+      const target = adminState.tickets.find(t => t.id === ticketId);
+      const holder = target?.holderName || "este titular";
+
+      openConfirmModal(
+        "Reativar Ingresso?",
+        `Deseja voltar o ingresso ID ${ticketId} (${holder}) para o status "valid"? Ele poderá ser lido normalmente na portaria novamente.`,
+        async () => {
+          closeConfirmModal();
+          try {
+            if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+              await updateDoc(doc(db, "tickets", ticketId), {
+                status: "valid",
+                cancelledReason: null,
+                reactivatedBy: adminState.currentUser?.email || "owner",
+                reactivatedAt: serverTimestamp()
+              });
+              showToast(`✅ Ingresso ${ticketId} reativado com sucesso!`, "success");
+            } else if (target) {
+              target.status = "valid";
+              target.cancelledReason = null;
+              renderOrdersView();
+              showToast(`Ingresso ${ticketId} reativado (Preview).`, "success");
+            }
+          } catch (err) {
+            console.error("Reactivate ticket error:", err);
+            showToast(`Erro ao reativar ingresso: ${err.code || err.message}`, "error");
+          }
+        }
+      );
     }
 
     async function approvePendingOrder(orderId) {
@@ -2212,6 +2471,9 @@
     window.seedInitialEvents = seedInitialEvents;
     window.approvePendingOrder = approvePendingOrder;
     window.cancelPendingOrder = cancelPendingOrder;
+    window.revokeTicketById = revokeTicketById;
+    window.reactivateTicketById = reactivateTicketById;
+    window.clearOrderSearch = clearOrderSearch;
     window.toggleStaffActive = toggleStaffActive;
     window.toggleApiKeyVisibility = toggleApiKeyVisibility;
     window.closeConfirmModal = closeConfirmModal;
@@ -2274,6 +2536,7 @@
 
       document.getElementById("adminEventSearch").addEventListener("input", renderEventsManagementList);
       document.getElementById("orderStatusFilter").addEventListener("change", renderOrdersView);
+      document.getElementById("orderSearchInput").addEventListener("input", renderOrdersView);
 
       document.getElementById("confirmModalActionBtn").addEventListener("click", () => {
         if (typeof adminState.pendingConfirmFn === "function") {
