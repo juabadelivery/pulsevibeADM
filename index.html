@@ -4,14 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PulseVibe Admin — Painel do Dono</title>
+  <link rel="icon" type="image/png" href="sale.png" />
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- Google Fonts: Inter & Plus Jakarta Sans -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
 
   <script>
     tailwind.config = {
@@ -171,7 +172,7 @@
           Pulse<span class="text-gradient">Vibe</span> Admin
         </h1>
         <p class="text-xs sm:text-sm text-zinc-400">
-          Painel exclusivo do dono para cadastrar eventos, configurar InfinitePay e controlar a portaria.
+          Painel exclusivo do dono para cadastrar eventos, cupons, configurar InfinitePay e controlar a portaria.
         </p>
       </div>
 
@@ -245,6 +246,10 @@
         <button data-nav="orders" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all">
           <span>💳</span><span>Vendas InfinitePay</span>
         </button>
+        <button data-nav="coupons" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all">
+          <span>🏷️</span><span>Cupons</span>
+          <span id="navCouponsCount" class="ml-auto px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 text-xs font-bold">0</span>
+        </button>
         <button data-nav="staff" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all">
           <span>📱</span><span>Portaria (App Android)</span>
         </button>
@@ -296,6 +301,7 @@
         <button data-nav="editor" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">➕ Novo Evento</button>
         <button data-nav="events" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">🎪 Eventos</button>
         <button data-nav="orders" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">💳 Vendas</button>
+        <button data-nav="coupons" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">🏷️ Cupons</button>
         <button data-nav="staff" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">📱 Portaria</button>
         <button data-nav="settings" class="nav-item-mobile px-3.5 py-2 rounded-xl text-xs font-bold shrink-0">⚙️ InfinitePay</button>
       </div>
@@ -588,6 +594,74 @@
         </div>
 
         <div id="ordersListContainer" class="space-y-3"></div>
+      </section>
+
+      <!-- ==================== SECTION: PROMO COUPONS ==================== -->
+      <section id="view-coupons" class="admin-view hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-widest text-purple-400">Promoções & Descontos</span>
+            <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white mt-0.5">Gerenciar Cupons</h2>
+            <p class="text-xs sm:text-sm text-zinc-400 mt-1">
+              Crie códigos promocionais, defina limites de uso e ative ou desative cupons em tempo real sem vazar os códigos no navegador.
+            </p>
+          </div>
+          <button
+            id="globalCouponsToggleBtn"
+            type="button"
+            onclick="toggleGlobalCouponsEnabled()"
+            class="px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold transition-colors shrink-0"
+          >
+            ● Campo de Cupom na Loja: ATIVO
+          </button>
+        </div>
+
+        <form id="couponCreateForm" class="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+          <h3 class="font-display font-bold text-sm text-white">Criar Novo Cupom Promocional</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label for="cpCode" class="block text-[11px] font-semibold text-zinc-400 mb-1">Código do Cupom *</label>
+              <input id="cpCode" type="text" required maxlength="24" placeholder="Ex: VIBE10" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white font-mono uppercase focus:border-purple-500 focus:outline-none" />
+            </div>
+
+            <div>
+              <label for="cpType" class="block text-[11px] font-semibold text-zinc-400 mb-1">Tipo de Desconto</label>
+              <select id="cpType" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:border-purple-500 focus:outline-none">
+                <option value="percent">Percentual (%)</option>
+                <option value="fixed">Valor Fixo (R$ no pedido)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="cpValue" class="block text-[11px] font-semibold text-zinc-400 mb-1">Valor (% ou R$) *</label>
+              <input id="cpValue" type="number" min="1" step="0.5" required placeholder="Ex: 10" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:border-purple-500 focus:outline-none" />
+            </div>
+
+            <div>
+              <label for="cpEventId" class="block text-[11px] font-semibold text-zinc-400 mb-1">Válido para</label>
+              <select id="cpEventId" class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:border-purple-500 focus:outline-none">
+                <option value="all">Todos os eventos</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="cpMaxUses" class="block text-[11px] font-semibold text-zinc-400 mb-1">Limite de usos (0 = ilimitado)</label>
+              <input id="cpMaxUses" type="number" min="0" step="1" value="0" placeholder="0" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:border-purple-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <span class="text-[11px] text-zinc-500">
+              Dica: cupons criados aqui já ficam disponíveis na hora para validação segura no checkout.
+            </span>
+            <button id="createCouponBtn" type="submit" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 hover:from-purple-500 hover:to-cyan-400 text-white font-extrabold text-xs transition-all shrink-0">
+              + Criar Cupom
+            </button>
+          </div>
+        </form>
+
+        <div id="couponsListContainer" class="space-y-3"></div>
       </section>
 
       <!-- ==================== SECTION: PORTARIA STAFF (ANDROID APP) ==================== -->
@@ -892,6 +966,8 @@
       events: [],
       orders: [],
       tickets: [],
+      coupons: [],
+      couponsEnabled: true,
       staff: [],
       infinitePayConfig: {
         handle: "",
@@ -912,6 +988,7 @@
       unsubscribers: []
     };
 
+    /* ==================== UTILITÁRIOS ==================== */
     function formatBRL(value) {
       return Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     }
@@ -939,7 +1016,7 @@
         .join("");
     }
 
-    async function generateAntiFraudToken(ticketId, eventId) {
+    async function generateManualTicketToken(ticketId, eventId) {
       const digest = await sha256Hex(`PV1:${ticketId}:${eventId}:${Date.now()}`);
       return `PV1.${ticketId}.${digest.slice(0, 24).toUpperCase()}`;
     }
@@ -976,6 +1053,51 @@
       const hours = String(parsed.getHours()).padStart(2, "0");
       const mins = String(parsed.getMinutes()).padStart(2, "0");
       return `${dayName}, ${dayNum} ${monthName} • ${hours}:${mins}`;
+    }
+
+    function formatOrderDateTime(rawVal) {
+      if (!rawVal) return "";
+      try {
+        let d = null;
+        if (typeof rawVal.toDate === "function") {
+          d = rawVal.toDate();
+        } else if (typeof rawVal === "object" && rawVal.seconds) {
+          d = new Date(rawVal.seconds * 1000);
+        } else {
+          d = new Date(rawVal);
+        }
+        if (!d || isNaN(d.getTime())) return "";
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mo = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        return `${dd}/${mo}/${yyyy} às ${hh}:${mm}`;
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function formatTicketCheckinTime(rawVal) {
+      if (!rawVal) return "";
+      try {
+        let d = null;
+        if (typeof rawVal.toDate === "function") {
+          d = rawVal.toDate();
+        } else if (typeof rawVal === "object" && rawVal.seconds) {
+          d = new Date(rawVal.seconds * 1000);
+        } else {
+          d = new Date(rawVal);
+        }
+        if (!d || isNaN(d.getTime())) return "";
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mo = String(d.getMonth() + 1).padStart(2, "0");
+        return `${hh}:${mm} (${dd}/${mo})`;
+      } catch (_) {
+        return "";
+      }
     }
 
     /* ==================== MODERN CALENDAR ==================== */
@@ -1180,6 +1302,7 @@
       closeModernCalendar();
     }
 
+    /* ==================== CONFIRM MODAL ==================== */
     function openConfirmModal(title, message, onConfirm) {
       document.getElementById("confirmModalTitle").textContent = title;
       document.getElementById("confirmModalMessage").textContent = message;
@@ -1228,7 +1351,7 @@
 
     function stopSubscriptions() {
       adminState.unsubscribers.forEach(unsub => {
-        try { unsub(); } catch (e) { /* ignore */ }
+        try { unsub(); } catch (_) { /* ignore */ }
       });
       adminState.unsubscribers = [];
     }
@@ -1254,7 +1377,7 @@
           }
         );
         adminState.unsubscribers.push(unsubEvents);
-      } catch (e) {
+      } catch (_) {
         updateDbStatusUI(false, "Modo Local / Preview");
       }
 
@@ -1285,6 +1408,31 @@
             (err) => console.warn("Tickets listener:", err.code)
           );
           adminState.unsubscribers.push(unsubTickets);
+
+          const unsubCoupons = onSnapshot(
+            collection(db, "coupons"),
+            (snap) => {
+              const list = [];
+              snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+              list.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+              adminState.coupons = list;
+              renderCouponsView();
+            },
+            (err) => console.warn("Coupons listener:", err.code)
+          );
+          adminState.unsubscribers.push(unsubCoupons);
+
+          const unsubStoreSettings = onSnapshot(
+            doc(db, "public_settings", "store"),
+            (snap) => {
+              adminState.couponsEnabled = snap.exists()
+                ? snap.data().couponsEnabled !== false
+                : true;
+              renderCouponsView();
+            },
+            (err) => console.warn("Store settings listener:", err.code)
+          );
+          adminState.unsubscribers.push(unsubStoreSettings);
 
           const unsubStaff = onSnapshot(
             collection(db, "staff_users"),
@@ -1317,13 +1465,13 @@
             (err) => console.warn("Settings listener:", err.code)
           );
           adminState.unsubscribers.push(unsubSettings);
-        } catch (e) { /* ignore */ }
+        } catch (_) { /* ignore */ }
       }
     }
 
     async function logoutOwner() {
       stopSubscriptions();
-      try { await signOut(auth); } catch (e) { /* ignore */ }
+      try { await signOut(auth); } catch (_) { /* ignore */ }
       adminState.isUnlocked = false;
       adminState.isPreviewMode = false;
       adminState.currentUser = null;
@@ -1359,14 +1507,19 @@
 
     function renderAllViews() {
       document.getElementById("navEventsCount").textContent = adminState.events.length;
+      const couponsBadge = document.getElementById("navCouponsCount");
+      if (couponsBadge) {
+        couponsBadge.textContent = adminState.coupons.filter(c => c.active).length;
+      }
       renderDashboard();
       renderEventsManagementList();
       renderOrdersView();
+      renderCouponsView();
       renderStaffView();
       renderSettingsView();
     }
 
-    /* ==================== DASHBOARD ==================== */
+    /* ==================== DASHBOARD (INGRESSOS vs. TAXAS) ==================== */
     function getOrderFinancialBreakdown(order) {
       const totalCents = Number(order?.totalCents || 0);
       const feeCents = Math.max(0, Number(order?.feeCents || 0));
@@ -1860,29 +2013,7 @@
       }
     }
 
-    /* ==================== ORDERS & STAFF ==================== */
-    function formatTicketCheckinTime(rawVal) {
-      if (!rawVal) return "";
-      try {
-        let d = null;
-        if (typeof rawVal.toDate === "function") {
-          d = rawVal.toDate();
-        } else if (typeof rawVal === "object" && rawVal.seconds) {
-          d = new Date(rawVal.seconds * 1000);
-        } else {
-          d = new Date(rawVal);
-        }
-        if (!d || isNaN(d.getTime())) return "";
-        const hh = String(d.getHours()).padStart(2, "0");
-        const mm = String(d.getMinutes()).padStart(2, "0");
-        const dd = String(d.getDate()).padStart(2, "0");
-        const mo = String(d.getMonth() + 1).padStart(2, "0");
-        return `${hh}:${mm} (${dd}/${mo})`;
-      } catch (_) {
-        return "";
-      }
-    }
-
+    /* ==================== ORDERS & TICKETS MANAGEMENT ==================== */
     function clearOrderSearch() {
       const input = document.getElementById("orderSearchInput");
       if (input) input.value = "";
@@ -2007,6 +2138,7 @@
         const paidCents = Number(o.paidAmountCents || netCents);
         const hasPassedFee = o.status === "paid" && paidCents > netCents;
         const phoneDigits = String(o.buyerPhone || "").replace(/\D/g, "");
+        const purchaseDateTime = formatOrderDateTime(o.paidAt || o.createdAt);
         const orderTickets = getOrderTickets(o);
         const whatsMsg = encodeURIComponent(
           `Olá ${o.buyerName || ""}! Seu pagamento do pedido #${o.orderNsu || o.id} (${o.quantity}x ${o.tierName} - ${o.eventTitle}) foi confirmado! Acesse "Meus Ingressos" no site com seu e-mail ${o.buyerEmail} e CPF para abrir seu QR Code oficial.`
@@ -2083,46 +2215,51 @@
                   <span class="font-mono text-xs text-cyan-400 font-bold">#${escapeHtml(o.orderNsu || o.id)}</span>
                   <span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${badges[o.status] || badges.pending}">${escapeHtml(o.status)}</span>
                   ${methodBadge}
+                  ${o.couponCode ? `<span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-bold">🏷️ ${escapeHtml(o.couponCode)}</span>` : ""}
+                  ${purchaseDateTime ? `<span class="text-[11px] text-zinc-400 font-medium">🕒 ${escapeHtml(purchaseDateTime)}</span>` : ""}
                 </div>
                 <h4 class="font-bold text-white text-sm">${escapeHtml(o.buyerName)} <span class="text-zinc-500 font-normal">(${escapeHtml(o.buyerEmail)})</span></h4>
                 <p class="text-xs text-zinc-400">${o.quantity}x ${escapeHtml(o.tierName)} — ${escapeHtml(o.eventTitle)}</p>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500">
                   ${o.buyerCpf ? `<span>CPF: <span class="font-mono text-zinc-400">${escapeHtml(censorCPF(o.buyerCpf))}</span></span>` : ""}
                   ${phoneDigits ? `<span>WhatsApp: ${escapeHtml(o.buyerPhone)}</span>` : ""}
+                  ${purchaseDateTime ? `<span>${o.status === "paid" ? "Comprado em:" : "Pedido criado em:"} <span class="text-zinc-300">${escapeHtml(purchaseDateTime)}</span></span>` : ""}
                 </div>
                 ${o.receiptUrl ? `
-                  <a href="${escapeHtml(o.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-cyan-400 hover:text-cyan-300 underline pt-0.5">
+                  <a href="${escapeHtml(o.receiptUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] text-cyan-400 hover:text-cyan-300 font-semibold underline pt-0.5">
                     Ver comprovante InfinitePay ↗
                   </a>
                 ` : ""}
               </div>
-              <div class="flex flex-col sm:items-end gap-2">
-                <div class="text-left sm:text-right">
-                  <span class="font-display font-extrabold text-lg text-white block">${formatBRL(netCents / 100)}</span>
+
+              <div class="flex flex-col sm:items-end gap-2 shrink-0">
+                <div class="sm:text-right">
+                  <span class="font-display font-extrabold text-white text-lg block">${formatBRL(netCents / 100)}</span>
                   ${feeCents > 0 ? `
                     <span class="text-[11px] text-zinc-400 block">
                       Ingressos: <strong class="text-emerald-400">${formatBRL(ticketsCents / 100)}</strong> • Taxa: <strong class="text-amber-400">${formatBRL(feeCents / 100)}</strong>
                     </span>
                   ` : ""}
                   ${hasPassedFee ? `
-                    <span class="text-[11px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa cartão repassada)</span>
+                    <span class="text-[10px] text-emerald-400 block">Cliente pagou ${formatBRL(paidCents / 100)} (taxa cartão repassada)</span>
                   ` : ""}
                 </div>
 
-                ${o.status === "pending" ? `
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" onclick="approvePendingOrder('${escapeHtml(o.id)}')" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold transition-all">
-                      ✓ Confirmar Pagamento & Liberar QR
+                <div class="flex flex-wrap items-center gap-2">
+                  ${o.status === "paid" && phoneDigits ? `
+                    <a href="https://wa.me/55${encodeURIComponent(phoneDigits)}?text=${whatsMsg}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors">
+                      📲 Avisar no WhatsApp ↗
+                    </a>
+                  ` : ""}
+                  ${o.status === "pending" ? `
+                    <button type="button" onclick="approvePendingOrder('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+                      ✓ Aprovar Manual
                     </button>
-                    <button type="button" onclick="cancelPendingOrder('${escapeHtml(o.id)}')" class="px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold transition-colors">
-                      Cancelar
+                    <button type="button" onclick="cancelPendingOrder('${escapeHtml(o.id)}')" class="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold">
+                      ✕ Cancelar
                     </button>
-                  </div>
-                ` : o.status === "paid" && phoneDigits ? `
-                  <a href="https://wa.me/55${phoneDigits}?text=${whatsMsg}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors">
-                    📲 Avisar no WhatsApp ↗
-                  </a>
-                ` : ""}
+                  ` : ""}
+                </div>
               </div>
             </div>
             ${ticketsSectionHtml}
@@ -2132,12 +2269,11 @@
     }
 
     function revokeTicketById(ticketId) {
-      const target = adminState.tickets.find(t => t.id === ticketId);
-      const holder = target?.holderName || "este titular";
-
+      const ticket = adminState.tickets.find(t => t.id === ticketId);
+      const holder = ticket?.holderName || "este titular";
       openConfirmModal(
-        "Revogar Ingresso na Portaria?",
-        `Tem certeza que deseja revogar o ingresso ID ${ticketId} (${holder})? O status mudará imediatamente para "cancelled" e o App Android bloqueará a entrada na portaria.`,
+        "Revogar Ingresso?",
+        `Tem certeza que deseja bloquear o ingresso ID ${ticketId} (${holder})? O QR Code deixará de funcionar imediatamente na portaria.`,
         async () => {
           closeConfirmModal();
           try {
@@ -2149,14 +2285,13 @@
                 cancelledAt: serverTimestamp()
               });
               showToast(`🚫 Ingresso ${ticketId} revogado com sucesso!`, "warning");
-            } else if (target) {
-              target.status = "cancelled";
-              target.cancelledReason = "manual_owner";
+            } else if (ticket) {
+              ticket.status = "cancelled";
+              ticket.cancelledReason = "manual_owner";
               renderOrdersView();
               showToast(`Ingresso ${ticketId} revogado (Preview).`, "warning");
             }
           } catch (err) {
-            console.error("Revoke ticket error:", err);
             showToast(`Erro ao revogar ingresso: ${err.code || err.message}`, "error");
           }
         }
@@ -2164,12 +2299,11 @@
     }
 
     function reactivateTicketById(ticketId) {
-      const target = adminState.tickets.find(t => t.id === ticketId);
-      const holder = target?.holderName || "este titular";
-
+      const ticket = adminState.tickets.find(t => t.id === ticketId);
+      const holder = ticket?.holderName || "este titular";
       openConfirmModal(
         "Reativar Ingresso?",
-        `Deseja voltar o ingresso ID ${ticketId} (${holder}) para o status "valid"? Ele poderá ser lido normalmente na portaria novamente.`,
+        `Deseja reativar o ingresso ID ${ticketId} (${holder}) para voltar a ser aceito na portaria?`,
         async () => {
           closeConfirmModal();
           try {
@@ -2180,120 +2314,135 @@
                 reactivatedBy: adminState.currentUser?.email || "owner",
                 reactivatedAt: serverTimestamp()
               });
-              showToast(`✅ Ingresso ${ticketId} reativado com sucesso!`, "success");
-            } else if (target) {
-              target.status = "valid";
-              target.cancelledReason = null;
+              showToast(`✅ Ingresso ${ticketId} reativado!`, "success");
+            } else if (ticket) {
+              ticket.status = "valid";
+              ticket.cancelledReason = null;
               renderOrdersView();
               showToast(`Ingresso ${ticketId} reativado (Preview).`, "success");
             }
           } catch (err) {
-            console.error("Reactivate ticket error:", err);
             showToast(`Erro ao reativar ingresso: ${err.code || err.message}`, "error");
           }
         }
       );
     }
 
-    async function approvePendingOrder(orderId) {
+    function approvePendingOrder(orderId) {
       const order = adminState.orders.find(o => o.id === orderId);
-      if (!order || order.status === "paid") return;
+      if (!order) return;
 
       openConfirmModal(
-        "Confirmar Pagamento InfinitePay?",
-        `Confirma que o pagamento de ${formatBRL((order.totalCents || 0) / 100)} de ${order.buyerName} já caiu na sua conta InfinitePay? Isso liberará ${order.quantity} QR Code(s) na hora para o cliente.`,
+        "Aprovar Pedido Manualmente?",
+        `Confirma que recebeu o pagamento de ${formatBRL((order.totalCents || 0) / 100)} de ${order.buyerName}? Serão emitidos ${order.quantity || 1} ingresso(s).`,
         async () => {
           closeConfirmModal();
           try {
-            const qty = Math.max(1, Number(order.quantity || 1));
-            const issuedTickets = [];
+            if (!adminState.firestoreOnline || adminState.isPreviewMode) {
+              order.status = "paid";
+              renderOrdersView();
+              renderDashboard();
+              showToast("Pedido aprovado (Preview).", "success");
+              return;
+            }
 
+            const qty = Math.max(1, Number(order.quantity || 1));
+            const evRef = doc(db, "events", order.eventId);
+            const evSnap = await getDoc(evRef);
+            if (evSnap.exists()) {
+              const tiers = [...(evSnap.data().tiers || [])];
+              const idx = tiers.findIndex(t => t.id === order.tierId);
+              if (idx !== -1) {
+                tiers[idx] = {
+                  ...tiers[idx],
+                  reservedQty: Math.max(0, Number(tiers[idx].reservedQty || 0) - qty),
+                  soldQty: Number(tiers[idx].soldQty || 0) + qty
+                };
+                await updateDoc(evRef, { tiers });
+              }
+            }
+
+            const orderNsu = order.orderNsu || order.id;
             for (let i = 0; i < qty; i++) {
-              const ticketId = `TKT${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
-              const qrToken = await generateAntiFraudToken(ticketId, order.eventId);
+              const rand = new Uint8Array(6);
+              crypto.getRandomValues(rand);
+              const ticketId = Array.from(rand).map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+              const qrToken = await generateManualTicketToken(ticketId, order.eventId);
               const offlineHash = await sha256Hex(qrToken);
 
-              const ticketData = {
+              await setDoc(doc(db, "tickets", ticketId), {
                 id: ticketId,
-                orderNsu: order.orderNsu || orderId,
+                orderNsu,
                 eventId: order.eventId,
-                eventTitle: order.eventTitle,
+                eventTitle: order.eventTitle || "Evento",
                 eventDate: order.eventDate || "",
                 eventVenue: order.eventVenue || "",
                 tierId: order.tierId,
-                tierName: order.tierName,
+                tierName: order.tierName || "Ingresso",
                 tierColor: order.tierColor || "purple",
                 holderName: order.buyerName,
                 maskedCpf: censorCPF(order.buyerCpf),
-                buyerEmail: String(order.buyerEmail || "").toLowerCase(),
+                buyerEmail: order.buyerEmail,
                 qrToken,
                 offlineHash,
+                paymentMethod: "manual_owner",
+                installments: 1,
                 status: "valid",
-                paymentMethod: "infinitepay",
-                createdAt: new Date().toLocaleString("pt-BR")
-              };
-
-              if (adminState.firestoreOnline && !adminState.isPreviewMode) {
-                await setDoc(doc(db, "tickets", ticketId), {
-                  ...ticketData,
-                  createdAt: serverTimestamp()
-                });
-              }
-              issuedTickets.push(ticketData);
-            }
-
-            if (adminState.firestoreOnline && !adminState.isPreviewMode) {
-              const eventRef = doc(db, "events", order.eventId);
-              const eventSnap = await getDoc(eventRef);
-              if (eventSnap.exists()) {
-                const tiers = [...(eventSnap.data().tiers || [])];
-                const idx = tiers.findIndex(t => t.id === order.tierId);
-                if (idx !== -1) {
-                  tiers[idx].soldQty = Number(tiers[idx].soldQty || 0) + qty;
-                  await updateDoc(eventRef, { tiers });
-                }
-              }
-
-              await updateDoc(doc(db, "orders", orderId), {
-                status: "paid",
-                paymentMethod: order.paymentMethod || "infinitepay",
-                issuedTickets,
-                paidAt: serverTimestamp()
+                createdAt: serverTimestamp()
               });
-            } else {
-              order.status = "paid";
-              order.issuedTickets = issuedTickets;
-              renderOrdersView();
-              renderDashboard();
             }
 
-            showToast(`✅ Pagamento confirmado! ${qty} QR Code(s) liberado(s) para ${order.buyerName}.`, "success");
+            await updateDoc(doc(db, "orders", orderId), {
+              status: "paid",
+              paymentMethod: "manual_owner",
+              paidAt: serverTimestamp()
+            });
+
+            showToast("✅ Pedido aprovado e ingressos emitidos!", "success");
           } catch (err) {
-            console.error("Approve order error:", err);
-            showToast(`Erro ao confirmar pedido: ${err.code || err.message}`, "error");
+            showToast(`Erro ao aprovar pedido: ${err.code || err.message}`, "error");
           }
         }
       );
     }
 
-    async function cancelPendingOrder(orderId) {
+    function cancelPendingOrder(orderId) {
+      const order = adminState.orders.find(o => o.id === orderId);
+      if (!order) return;
+
       openConfirmModal(
         "Cancelar Pedido Pendente?",
-        "Deseja marcar este pedido como cancelado?",
+        `Deseja cancelar o pedido #${order.orderNsu || order.id} de ${order.buyerName} e devolver os ingressos ao lote?`,
         async () => {
           closeConfirmModal();
           try {
-            if (adminState.firestoreOnline && !adminState.isPreviewMode) {
-              await updateDoc(doc(db, "orders", orderId), {
-                status: "canceled",
-                updatedAt: serverTimestamp()
-              });
-            } else {
-              const target = adminState.orders.find(o => o.id === orderId);
-              if (target) target.status = "canceled";
+            if (!adminState.firestoreOnline || adminState.isPreviewMode) {
+              order.status = "canceled";
               renderOrdersView();
+              showToast("Pedido cancelado (Preview).", "info");
+              return;
             }
-            showToast("Pedido marcado como cancelado.", "info");
+
+            const qty = Math.max(1, Number(order.quantity || 1));
+            const evRef = doc(db, "events", order.eventId);
+            const evSnap = await getDoc(evRef);
+            if (evSnap.exists()) {
+              const tiers = [...(evSnap.data().tiers || [])];
+              const idx = tiers.findIndex(t => t.id === order.tierId);
+              if (idx !== -1) {
+                tiers[idx] = {
+                  ...tiers[idx],
+                  reservedQty: Math.max(0, Number(tiers[idx].reservedQty || 0) - qty)
+                };
+                await updateDoc(evRef, { tiers });
+              }
+            }
+
+            await updateDoc(doc(db, "orders", orderId), {
+              status: "canceled",
+              updatedAt: serverTimestamp()
+            });
+            showToast("Pedido cancelado e reserva devolvida ao lote.", "info");
           } catch (err) {
             showToast(`Erro ao cancelar pedido: ${err.code || err.message}`, "error");
           }
@@ -2301,6 +2450,217 @@
       );
     }
 
+    /* ==================== PROMO COUPONS MANAGEMENT ==================== */
+    function renderCouponsView() {
+      const container = document.getElementById("couponsListContainer");
+      const toggleBtn = document.getElementById("globalCouponsToggleBtn");
+      const eventSelect = document.getElementById("cpEventId");
+      const couponsBadge = document.getElementById("navCouponsCount");
+
+      if (couponsBadge) {
+        couponsBadge.textContent = adminState.coupons.filter(c => c.active).length;
+      }
+
+      if (toggleBtn) {
+        const enabled = adminState.couponsEnabled !== false;
+        toggleBtn.className = enabled
+          ? "px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold transition-colors shrink-0"
+          : "px-4 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-extrabold transition-colors shrink-0";
+        toggleBtn.textContent = enabled
+          ? "● Campo de Cupom na Loja: ATIVO"
+          : "○ Campo de Cupom na Loja: DESATIVADO";
+      }
+
+      if (eventSelect) {
+        const currentSel = eventSelect.value || "all";
+        eventSelect.innerHTML = `<option value="all">Todos os eventos</option>` +
+          adminState.events.map(ev => `<option value="${escapeHtml(ev.id)}">${escapeHtml(ev.title)}</option>`).join("");
+        eventSelect.value = adminState.events.some(e => e.id === currentSel) ? currentSel : "all";
+      }
+
+      if (!container) return;
+
+      if (adminState.coupons.length === 0) {
+        container.innerHTML = `
+          <div class="glass-panel rounded-3xl p-10 text-center space-y-2">
+            <div class="text-3xl">🏷️</div>
+            <h4 class="font-display font-bold text-white text-base">Nenhum cupom criado ainda</h4>
+            <p class="text-xs text-zinc-400 max-w-md mx-auto">
+              Use o formulário acima para criar seu primeiro cupom (por exemplo: <strong class="text-cyan-400">VIBE10</strong> com 10% OFF). Só os cupons ativos listados aqui funcionarão na loja.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = adminState.coupons.map(cp => {
+        const code = cp.code || cp.id;
+        const isFixed = cp.discountType === "fixed";
+        const discountLabel = isFixed
+          ? `${formatBRL(cp.discountValue)} OFF no pedido`
+          : `${Number(cp.discountValue || 0)}% OFF`;
+        const maxUses = Math.max(0, Number(cp.maxUses || 0));
+        const usedCount = Math.max(0, Number(cp.usedCount || 0));
+        const reachedLimit = maxUses > 0 && usedCount >= maxUses;
+        const targetEv = cp.eventId && cp.eventId !== "all"
+          ? (adminState.events.find(e => e.id === cp.eventId)?.title || "Evento específico")
+          : "Todos os eventos";
+
+        return `
+          <div class="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-mono font-extrabold text-sm text-white px-2.5 py-0.5 rounded-lg bg-zinc-800 border border-zinc-700">${escapeHtml(code)}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${cp.active && !reachedLimit ? "bg-emerald-500/20 text-emerald-300" : reachedLimit ? "bg-amber-500/20 text-amber-300" : "bg-red-500/20 text-red-300"}">
+                  ${reachedLimit ? "ESGOTADO" : cp.active ? "● ATIVO" : "DESATIVADO"}
+                </span>
+                <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-bold">
+                  ${escapeHtml(discountLabel)}
+                </span>
+              </div>
+              <p class="text-xs text-zinc-400">
+                Evento: <strong class="text-zinc-200">${escapeHtml(targetEv)}</strong> • Usos: <strong class="text-cyan-400">${usedCount}${maxUses > 0 ? ` / ${maxUses}` : " (ilimitado)"}</strong>
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="toggleCouponActive('${escapeHtml(cp.id)}')" class="px-3.5 py-2 rounded-xl text-xs font-bold ${cp.active ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300" : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300"}">
+                ${cp.active ? "Desativar" : "Ativar"}
+              </button>
+              <button type="button" onclick="requestDeleteCoupon('${escapeHtml(cp.id)}')" class="px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-300 text-xs font-bold">
+                Excluir
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function toggleGlobalCouponsEnabled() {
+      const nextVal = !adminState.couponsEnabled;
+      try {
+        if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+          await setDoc(doc(db, "public_settings", "store"), {
+            couponsEnabled: nextVal,
+            updatedBy: adminState.currentUser?.email || "owner",
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        } else {
+          adminState.couponsEnabled = nextVal;
+          renderCouponsView();
+        }
+        showToast(
+          nextVal ? "✅ Campo de cupom ATIVADO na loja!" : "🚫 Campo de cupom DESATIVADO na loja!",
+          nextVal ? "success" : "warning"
+        );
+      } catch (err) {
+        showToast(`Erro ao alterar configuração de cupons: ${err.code || err.message}`, "error");
+      }
+    }
+
+    async function handleCreateCoupon(e) {
+      e.preventDefault();
+      const rawCode = document.getElementById("cpCode").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      const discountType = document.getElementById("cpType").value === "fixed" ? "fixed" : "percent";
+      const discountValue = Number(document.getElementById("cpValue").value || 0);
+      const eventId = document.getElementById("cpEventId").value || "all";
+      const maxUses = Math.max(0, parseInt(document.getElementById("cpMaxUses").value || "0", 10) || 0);
+
+      if (!rawCode || rawCode.length < 2) {
+        showToast("Digite um código de cupom com pelo menos 2 letras/números (sem espaços).", "warning");
+        return;
+      }
+      if (discountValue <= 0 || (discountType === "percent" && discountValue >= 100)) {
+        showToast(
+          discountType === "percent"
+            ? "O desconto percentual deve estar entre 1% e 99%."
+            : "Informe um valor de desconto maior que zero.",
+          "warning"
+        );
+        return;
+      }
+
+      const payload = {
+        code: rawCode,
+        discountType,
+        discountValue,
+        eventId,
+        maxUses,
+        usedCount: 0,
+        active: true
+      };
+
+      try {
+        if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+          await setDoc(doc(db, "coupons", rawCode), {
+            ...payload,
+            createdBy: adminState.currentUser?.email || "owner",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+          showToast(`🏷️ Cupom ${rawCode} criado e ativado!`, "success");
+        } else {
+          adminState.coupons = adminState.coupons.filter(c => c.id !== rawCode);
+          adminState.coupons.unshift({ id: rawCode, ...payload });
+          renderCouponsView();
+          showToast(`Cupom ${rawCode} criado (Preview)!`, "success");
+        }
+        e.target.reset();
+        document.getElementById("cpMaxUses").value = "0";
+      } catch (err) {
+        const msg = err.code === "permission-denied"
+          ? "Permissão negada! Atualize e publique o firestore.rules com a coleção coupons."
+          : `Erro ao criar cupom: ${err.code || err.message}`;
+        showToast(msg, "error");
+      }
+    }
+
+    async function toggleCouponActive(couponId) {
+      const target = adminState.coupons.find(c => c.id === couponId);
+      if (!target) return;
+      const nextActive = !target.active;
+
+      try {
+        if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+          await updateDoc(doc(db, "coupons", couponId), {
+            active: nextActive,
+            updatedAt: serverTimestamp()
+          });
+        } else {
+          target.active = nextActive;
+          renderCouponsView();
+        }
+        showToast(
+          nextActive ? `✅ Cupom ${couponId} ativado!` : `🚫 Cupom ${couponId} desativado!`,
+          nextActive ? "success" : "warning"
+        );
+      } catch (err) {
+        showToast(`Erro ao atualizar cupom: ${err.code || err.message}`, "error");
+      }
+    }
+
+    function requestDeleteCoupon(couponId) {
+      openConfirmModal(
+        "Excluir Cupom?",
+        `Tem certeza que deseja excluir permanentemente o cupom "${couponId}"?`,
+        async () => {
+          closeConfirmModal();
+          try {
+            if (adminState.firestoreOnline && !adminState.isPreviewMode) {
+              await deleteDoc(doc(db, "coupons", couponId));
+              showToast(`Cupom ${couponId} excluído.`, "info");
+            } else {
+              adminState.coupons = adminState.coupons.filter(c => c.id !== couponId);
+              renderCouponsView();
+              showToast(`Cupom ${couponId} excluído (Preview).`, "info");
+            }
+          } catch (err) {
+            showToast(`Erro ao excluir cupom: ${err.code || err.message}`, "error");
+          }
+        }
+      );
+    }
+
+    /* ==================== PORTARIA STAFF MANAGEMENT ==================== */
     function renderStaffView() {
       const container = document.getElementById("staffListContainer");
       if (adminState.staff.length === 0) {
@@ -2347,7 +2707,7 @@
           showToast(`Operador ${name} autorizado (Preview)!`, "success");
         }
         e.target.reset();
-      } catch (err) {
+      } catch (_) {
         showToast("Erro ao salvar operador no Firestore.", "error");
       }
     }
@@ -2366,7 +2726,7 @@
           renderDashboard();
         }
         showToast(nextActive ? "Operador reativado!" : "Acesso revogado na hora!", nextActive ? "success" : "warning");
-      } catch (err) {
+      } catch (_) {
         showToast("Erro ao atualizar status do operador.", "error");
       }
     }
@@ -2474,6 +2834,9 @@
     window.revokeTicketById = revokeTicketById;
     window.reactivateTicketById = reactivateTicketById;
     window.clearOrderSearch = clearOrderSearch;
+    window.toggleGlobalCouponsEnabled = toggleGlobalCouponsEnabled;
+    window.toggleCouponActive = toggleCouponActive;
+    window.requestDeleteCoupon = requestDeleteCoupon;
     window.toggleStaffActive = toggleStaffActive;
     window.toggleApiKeyVisibility = toggleApiKeyVisibility;
     window.closeConfirmModal = closeConfirmModal;
@@ -2505,7 +2868,7 @@
         try {
           await signInWithEmailAndPassword(auth, email, pass);
           showToast("Bem-vindo ao Painel do Dono!", "success");
-        } catch (err) {
+        } catch (_) {
           showToast("E-mail ou senha inválidos (ou usuário ainda não criado no Firebase Auth).", "error");
         } finally {
           btn.disabled = false;
@@ -2531,6 +2894,7 @@
       });
 
       document.getElementById("eventEditorForm").addEventListener("submit", handleSaveEventSubmit);
+      document.getElementById("couponCreateForm").addEventListener("submit", handleCreateCoupon);
       document.getElementById("staffCreateForm").addEventListener("submit", handleCreateStaff);
       document.getElementById("infinitePayConfigForm").addEventListener("submit", handleSaveInfinitePayConfig);
 
